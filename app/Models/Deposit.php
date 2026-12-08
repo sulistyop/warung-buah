@@ -61,4 +61,31 @@ class Deposit extends Model
         ]);
         return $dipakai;
     }
+
+    /**
+     * Kembalikan saldo deposit pelanggan yang sudah terpakai (mis. pembayaran
+     * via deposit dihapus). LIFO: deposit yang terakhir terpakai dikembalikan dulu.
+     * Return jumlah yang berhasil dikembalikan.
+     */
+    public static function kembalikan(int $pelangganId, float $jumlah): float
+    {
+        $sisaKembali = $jumlah;
+        $depositList = self::where('pelanggan_id', $pelangganId)
+            ->where('terpakai', '>', 0)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        foreach ($depositList as $dep) {
+            if ($sisaKembali <= 0) break;
+            $balik = min($dep->terpakai, $sisaKembali);
+            $dep->update([
+                'terpakai' => $dep->terpakai - $balik,
+                'sisa'     => $dep->sisa + $balik,
+            ]);
+            $sisaKembali -= $balik;
+        }
+
+        return $jumlah - $sisaKembali;
+    }
 }

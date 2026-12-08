@@ -11,6 +11,7 @@ use App\Models\KasLaci;
 use App\Models\Pembayaran;
 use App\Models\Setting;
 use App\Models\DetailBarangDatang;
+use App\Models\Deposit;
 use App\Models\LogAktivitas;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -643,14 +644,42 @@ class TransaksiController extends Controller
         }
 
         $dataLama = $transaksi->only(['kode_transaksi', 'nama_pelanggan', 'status_bayar', 'total_tagihan', 'total_dibayar', 'sisa_tagihan']);
-        KasLaci::where('referensi_tipe', 'transaksi')->where('referensi_id', $transaksi->id)->delete();
-        $transaksi->delete();
+
+        DB::transaction(function () use ($transaksi, &$dataLama) {
+            // Kembalikan stok peti ke letter barang datang asalnya
+            $stokDikembalikan = [];
+            foreach ($transaksi->itemTransaksi()->get() as $item) {
+                if (!$item->detail_barang_datang_id || $item->jumlah_peti <= 0) continue;
+                $stok = DetailBarangDatang::lockForUpdate()->find($item->detail_barang_datang_id);
+                if (!$stok) continue;
+                $stok->kembalikanStok($item->jumlah_peti);
+                $stokDikembalikan[] = "{$stok->nama_produk} +{$item->jumlah_peti} peti";
+            }
+
+            // Kembalikan saldo deposit yang dipakai bayar transaksi ini
+            $bayarDeposit = (float) $transaksi->pembayaran()->where('metode', 'deposit')->sum('nominal');
+            if ($bayarDeposit > 0 && $transaksi->pelanggan_id) {
+                Deposit::kembalikan($transaksi->pelanggan_id, $bayarDeposit);
+            }
+
+            // Kas laci dari transaksi & cicilannya (pembayaran ikut terhapus via cascade)
+            $pembayaranIds = $transaksi->pembayaran()->pluck('id');
+            KasLaci::where('referensi_tipe', 'transaksi')->where('referensi_id', $transaksi->id)->delete();
+            KasLaci::where('referensi_tipe', 'pembayaran')->whereIn('referensi_id', $pembayaranIds)->delete();
+
+            $transaksi->delete();
+
+            $dataLama['stok_dikembalikan'] = $stokDikembalikan;
+            $dataLama['deposit_dikembalikan'] = $bayarDeposit;
+        });
 
         LogAktivitas::catat('transaksi', 'delete',
-            "Hapus transaksi {$dataLama['kode_transaksi']} ({$dataLama['nama_pelanggan']}) Rp" . number_format($dataLama['total_tagihan'], 0),
+            "Hapus transaksi {$dataLama['kode_transaksi']} ({$dataLama['nama_pelanggan']}) Rp" . number_format($dataLama['total_tagihan'], 0)
+                . ($dataLama['stok_dikembalikan'] ? ' · stok kembali: ' . implode(', ', $dataLama['stok_dikembalikan']) : '')
+                . ($dataLama['deposit_dikembalikan'] > 0 ? ' · deposit kembali Rp' . number_format($dataLama['deposit_dikembalikan'], 0) : ''),
             $transaksi, $dataLama);
 
-        return $this->success(null, 'Transaksi berhasil dihapus');
+        return $this->success(null, 'Transaksi berhasil dihapus, stok dikembalikan');
     }
 
     /**

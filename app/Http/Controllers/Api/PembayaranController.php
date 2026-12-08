@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\Deposit;
 use App\Models\KasLaci;
 use App\Models\Pembayaran;
 use App\Models\Transaksi;
@@ -296,6 +297,9 @@ class PembayaranController extends Controller
         DB::beginTransaction();
         try {
             KasLaci::where('referensi_tipe', 'pembayaran')->where('referensi_id', $pembayaran->id)->delete();
+            if ($pembayaran->metode === 'deposit' && $transaksi->pelanggan_id) {
+                Deposit::kembalikan($transaksi->pelanggan_id, (float) $pembayaran->nominal);
+            }
             $pembayaran->delete();
             $transaksi->recalculate();
 

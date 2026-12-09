@@ -91,7 +91,7 @@ class KasLaciController extends Controller
         requestBody: new OA\RequestBody(
             required: true,
             content: new OA\JsonContent(
-                required: ['tanggal', 'keterangan', 'jenis', 'nominal'],
+                required: ['keterangan', 'jenis', 'nominal'],
                 properties: [
                     new OA\Property(property: 'tanggal', type: 'string', format: 'date'),
                     new OA\Property(property: 'keterangan', type: 'string'),
@@ -106,7 +106,8 @@ class KasLaciController extends Controller
     public function store(Request $request)
     {
         $request->validate([
-            'tanggal'       => 'required|date',
+            // Tanggal dari client diabaikan (anti backdate) — lihat bawah.
+            'tanggal'       => 'nullable|date',
             'keterangan'    => 'required|string|max:500',
             'jenis'         => 'required|in:masuk,keluar',
             'nominal'       => 'required|numeric|min:1',
@@ -115,7 +116,9 @@ class KasLaciController extends Controller
 
         $kas = KasLaci::create([
             'kode_kas'       => KasLaci::generateKode(),
-            'tanggal'        => $request->tanggal,
+            // Selalu tanggal server saat input, agar karyawan tidak bisa
+            // mencatat kas keluar di hari yang sudah lampau.
+            'tanggal'        => today(),
             'keterangan'     => $request->keterangan,
             'jenis'          => $request->jenis,
             'nominal'        => $request->nominal,

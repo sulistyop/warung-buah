@@ -392,9 +392,11 @@ class NotaController extends Controller
 
         $komplainHtml = '';
         foreach ($komplain as $k) {
+            // BS satuannya kg (boleh desimal): 32 → "32 kg", 2.5 → "2,5 kg"
+            $kg = rtrim(rtrim(number_format((float) $k['jumlah_bs'], 2, ',', '.'), '0'), ',');
             $komplainHtml .= "<tr>
                 <td>{$k['nama_produk']}</td>
-                <td style='text-align:right'>{$k['jumlah_bs']} BS</td>
+                <td style='text-align:right'>{$kg} kg</td>
                 <td style='text-align:right'>{$fmt($k['harga_ganti'])}</td>
                 <td style='text-align:right'>{$fmt($k['total'])}</td>
             </tr>";

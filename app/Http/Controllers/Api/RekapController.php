@@ -209,7 +209,7 @@ class RekapController extends Controller
         $barangDatangList = BarangDatang::where('supplier_id', $supplierId)
             ->where('tanggal', $tanggal)
             ->where('status', 'confirmed')
-            ->with(['details.itemTransaksi.detailPeti', 'details.itemTransaksi.transaksi.komplainTransaksi'])
+            ->with(['details.itemTransaksi.detailPeti', 'details.itemTransaksi.transaksi.komplainTransaksi', 'biaya'])
             ->get();
 
         if ($barangDatangList->isEmpty()) {
@@ -263,9 +263,20 @@ class RekapController extends Controller
             ?: $a['_item_transaksi_id'] <=> $b['_item_transaksi_id']
         );
 
+        // Biaya yang diinput saat barang datang (ongkos, UM, dll) → pre-fill pengurang rekap.
+        // Dijumlah per nama supaya beberapa kiriman di hari yang sama jadi satu baris.
+        $pengurang = $barangDatangList->flatMap->biaya
+            ->groupBy(fn ($b) => mb_strtolower(trim($b->nama)))
+            ->map(fn ($grup) => [
+                'nama'   => $grup->first()->nama,
+                'jumlah' => round($grup->sum('nominal'), 2),
+            ])
+            ->values();
+
         return $this->success([
             'suggestions'  => $rows,
             'total_letter' => count($rows),
+            'pengurang'    => $pengurang,
         ]);
     }
 

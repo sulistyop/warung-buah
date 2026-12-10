@@ -56,7 +56,7 @@ class BarangDatangController extends Controller
     )]
     public function index(Request $request)
     {
-        $query = BarangDatang::with(['supplier', 'details.kategori'])
+        $query = BarangDatang::with(['supplier', 'details.kategori', 'biaya'])
             ->withCount('details');
 
         if ($request->filled('supplier_id')) {
@@ -116,7 +116,7 @@ class BarangDatangController extends Controller
     )]
     public function show(int $id)
     {
-        $bd = BarangDatang::with(['supplier', 'details.kategori', 'dikonfirmasiOleh'])->find($id);
+        $bd = BarangDatang::with(['supplier', 'details.kategori', 'dikonfirmasiOleh', 'biaya'])->find($id);
 
         if (!$bd) {
             return $this->error('Barang datang tidak ditemukan', 404);
@@ -205,8 +205,13 @@ class BarangDatangController extends Controller
             'details.*.harga_jual'      => 'nullable|numeric|min:0',
             'details.*.jumlah'          => 'required|numeric|min:0.01',
             'details.*.keterangan'      => 'nullable|string',
+            'biaya'                     => 'nullable|array',
+            'biaya.*.nama'              => 'required|string|max:100',
+            'biaya.*.nominal'           => 'required|numeric|min:1',
+            'biaya.*.sumber'            => 'nullable|in:laci,transfer',
         ]);
 
+        $snapBiaya  = fn ($m) => $m->biaya->map(fn ($b) => $b->only(['nama', 'nominal', 'sumber']))->toArray();
         $supplierId = $request->supplier_id;
         $tanggal    = $request->tanggal;
 
@@ -248,12 +253,16 @@ class BarangDatangController extends Controller
                 ]);
             }
 
+            if (BarangDatang::fiturBiayaAktif() && $request->filled('biaya')) {
+                $bd->simpanBiaya($request->biaya);
+            }
+
             DB::commit();
 
-            $bd->load(['supplier', 'details.kategori']);
+            $bd->load(['supplier', 'details.kategori', 'biaya']);
             LogAktivitas::catat('barang_datang', 'create',
                 "Buat barang datang {$bd->kode_bd}", $bd, null,
-                $bd->only(['kode_bd', 'supplier_id', 'tanggal', 'status']));
+                $bd->only(['kode_bd', 'supplier_id', 'tanggal', 'status']) + ['biaya' => $snapBiaya($bd)]);
 
             return $this->success($bd, 'Barang datang berhasil dicatat', 201);
         } catch (\Exception $e) {
@@ -363,7 +372,8 @@ class BarangDatangController extends Controller
             'harga_jual' => $d->harga_jual,
             'aktif'      => $d->aktif,
         ])->toArray();
-        $dataLama = ['catatan' => $bd->catatan, 'details' => $snapDetail($bd)];
+        $snapBiaya = fn ($m) => $m->biaya->map(fn ($b) => $b->only(['nama', 'nominal', 'sumber']))->toArray();
+        $dataLama = ['catatan' => $bd->catatan, 'details' => $snapDetail($bd), 'biaya' => $snapBiaya($bd)];
 
         $request->validate([
             'catatan'                   => 'nullable|string',
@@ -376,6 +386,10 @@ class BarangDatangController extends Controller
             'details.*.harga_jual'      => 'nullable|numeric|min:0',
             'details.*.jumlah'          => 'required|numeric|min:0.01',
             'details.*.keterangan'      => 'nullable|string',
+            'biaya'                     => 'nullable|array',
+            'biaya.*.nama'              => 'required|string|max:100',
+            'biaya.*.nominal'           => 'required|numeric|min:1',
+            'biaya.*.sumber'            => 'nullable|in:laci,transfer',
         ]);
 
         DB::beginTransaction();
@@ -503,14 +517,18 @@ class BarangDatangController extends Controller
                 }
             }
 
+            if (BarangDatang::fiturBiayaAktif() && $request->has('biaya')) {
+                $bd->simpanBiaya($request->input('biaya') ?? []);
+            }
+
             DB::commit();
 
-            $bd->load(['supplier', 'details.kategori']);
+            $bd->load(['supplier', 'details.kategori', 'biaya']);
 
             LogAktivitas::catat('barang_datang', 'update',
                 "Edit barang datang {$bd->kode_bd}", $bd,
                 $dataLama,
-                ['catatan' => $bd->catatan, 'details' => $snapDetail($bd)]);
+                ['catatan' => $bd->catatan, 'details' => $snapDetail($bd), 'biaya' => $snapBiaya($bd)]);
 
             return $this->success($bd, 'Barang datang berhasil diupdate');
         } catch (\Exception $e) {
@@ -578,7 +596,12 @@ class BarangDatangController extends Controller
         }
 
         $dataLama = $bd->only(['kode_bd', 'supplier_id', 'status']);
-        $bd->delete();
+        DB::transaction(function () use ($bd) {
+            // Kosongkan biaya dulu supaya kas laci ikut dikembalikan
+            $bd->biaya()->delete();
+            $bd->sinkronKasBiaya();
+            $bd->delete();
+        });
 
         LogAktivitas::catat('barang_datang', 'delete',
             "Hapus barang datang {$dataLama['kode_bd']}", $bd, $dataLama);

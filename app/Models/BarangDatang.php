@@ -97,10 +97,11 @@ class BarangDatang extends Model
     }
 
     /**
-     * Samakan kas laci keluar dengan total biaya bersumber laci.
-     * - Semua entri kas kiriman ini bertanggal hari ini → tulis ulang (tetap rapi).
+     * Samakan kas laci keluar dengan biaya bersumber laci (satu entri per biaya).
+     * - Semua entri kas kiriman ini bertanggal hari ini → tulis ulang per item,
+     *   kecuali rinciannya sudah sama (mis. edit stok saja) → biarkan.
      * - Ada entri hari sebelumnya → jangan diubah (anti backdate), catat selisih
-     *   sebagai koreksi hari ini.
+     *   total sebagai koreksi hari ini.
      */
     public function sinkronKasBiaya(): void
     {
@@ -108,13 +109,22 @@ class BarangDatang extends Model
             ->where('referensi_id', $this->id)
             ->get();
 
-        $target = (float) $this->biaya()->where('sumber', 'laci')->sum('nominal');
+        $biayaLaci = $this->biaya()->where('sumber', 'laci')->where('nominal', '>', 0)->orderBy('id')->get();
+        $target    = (float) $biayaLaci->sum('nominal');
 
         $adaHariLalu = $kasList->contains(fn ($k) => !$k->tanggal->isToday());
         if (!$adaHariLalu) {
+            $harapan = $biayaLaci->map(fn ($b) => 'keluar|' . $this->keteranganKasBiaya($b->nama) . '|' . (float) $b->nominal)->sort()->values();
+            $ada     = $kasList->map(fn ($k) => "{$k->jenis}|{$k->keterangan}|" . (float) $k->nominal)->sort()->values();
+            // Rincian tidak berubah → jangan ditulis ulang (entri pindah jam &
+            // terlihat seperti pengeluaran baru).
+            if ($harapan->all() === $ada->all()) {
+                return;
+            }
+
             KasLaci::whereIn('id', $kasList->pluck('id'))->delete();
-            if ($target > 0) {
-                $this->catatKasBiaya('keluar', $target, "Biaya barang datang {$this->kode_bd} - " . $this->ringkasanBiayaLaci());
+            foreach ($biayaLaci as $b) {
+                $this->catatKasBiaya('keluar', (float) $b->nominal, $this->keteranganKasBiaya($b->nama));
             }
             return;
         }
@@ -128,11 +138,10 @@ class BarangDatang extends Model
         }
     }
 
-    private function ringkasanBiayaLaci(): string
+    private function keteranganKasBiaya(string $nama): string
     {
-        return $this->biaya()->where('sumber', 'laci')->get()
-            ->map(fn ($b) => $b->nama . ' ' . number_format($b->nominal, 0, ',', '.'))
-            ->implode(', ');
+        $supplier = $this->supplier?->nama_supplier;
+        return $supplier ? "{$nama} - {$supplier} ({$this->kode_bd})" : "{$nama} ({$this->kode_bd})";
     }
 
     private function catatKasBiaya(string $jenis, float $nominal, string $keterangan): void

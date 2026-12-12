@@ -61,6 +61,39 @@ class BiayaBarangDatangTest extends TestCase
         $this->assertTrue(KasLaci::first()->is_auto);
     }
 
+    public function test_kas_dicatat_terpisah_per_biaya_laci(): void
+    {
+        $res = $this->actingAs($this->admin)->postJson('/api/barang-datang', $this->payload([
+            ['nama' => 'Ongkos', 'nominal' => 500000, 'sumber' => 'laci'],
+            ['nama' => 'UM', 'nominal' => 50000, 'sumber' => 'laci'],
+            ['nama' => 'BON Pengirim', 'nominal' => 1000000, 'sumber' => 'transfer'],
+        ]))->assertCreated();
+        $kode = $res->json('data.kode_bd');
+
+        $kas = KasLaci::orderBy('id')->get();
+        $this->assertCount(2, $kas);
+        $this->assertSame("Ongkos - Pak Joko ({$kode})", $kas[0]->keterangan);
+        $this->assertEquals(500000, $kas[0]->nominal);
+        $this->assertSame("UM - Pak Joko ({$kode})", $kas[1]->keterangan);
+        $this->assertEquals(50000, $kas[1]->nominal);
+    }
+
+    public function test_edit_hari_sama_ganti_rincian_tulis_ulang_per_item(): void
+    {
+        $bdId = $this->actingAs($this->admin)->postJson('/api/barang-datang', $this->payload([
+            ['nama' => 'Ongkos', 'nominal' => 500000, 'sumber' => 'laci'],
+        ]))->json('data.id');
+
+        // Total sama, rincian beda → tetap dipecah ulang
+        $this->putJson("/api/barang-datang/{$bdId}", ['biaya' => [
+            ['nama' => 'Ongkos', 'nominal' => 400000, 'sumber' => 'laci'],
+            ['nama' => 'UM', 'nominal' => 100000, 'sumber' => 'laci'],
+        ]])->assertOk();
+
+        $this->assertEquals([400000, 100000], KasLaci::orderBy('id')->pluck('nominal')->map(fn ($n) => (float) $n)->all());
+        $this->assertEquals(500000, $this->kasKeluarBersih($bdId));
+    }
+
     public function test_fitur_mati_biaya_diabaikan(): void
     {
         Setting::set('fitur_biaya_barang_datang', '0');
@@ -85,6 +118,22 @@ class BiayaBarangDatangTest extends TestCase
 
         $this->assertSame(1, KasLaci::count());
         $this->assertEquals(400000, $this->kasKeluarBersih($bdId));
+    }
+
+    public function test_edit_tanpa_ubah_biaya_kas_tidak_ditulis_ulang(): void
+    {
+        $bdId = $this->actingAs($this->admin)->postJson('/api/barang-datang', $this->payload([
+            ['nama' => 'Ongkos', 'nominal' => 500000, 'sumber' => 'laci'],
+        ]))->json('data.id');
+        $kasAwal = KasLaci::sole();
+
+        $this->putJson("/api/barang-datang/{$bdId}", ['biaya' => [
+            ['nama' => 'Ongkos', 'nominal' => 500000, 'sumber' => 'laci'],
+        ]])->assertOk();
+
+        $kas = KasLaci::sole();
+        $this->assertSame($kasAwal->id, $kas->id);
+        $this->assertSame($kasAwal->kode_kas, $kas->kode_kas);
     }
 
     public function test_edit_hari_lain_catat_koreksi_tanpa_ubah_kas_lama(): void

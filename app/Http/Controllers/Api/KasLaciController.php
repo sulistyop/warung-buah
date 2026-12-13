@@ -179,11 +179,22 @@ class KasLaciController extends Controller
         $saldoKas = KasLaci::where('jenis', 'masuk')->sum('nominal')
                   - KasLaci::where('jenis', 'keluar')->sum('nominal');
 
+        // Saldo laci di awal & akhir periode (tanpa filter kata kunci) —
+        // supaya user lihat posisi saldo, bukan hanya selisih masuk − keluar
+        $saldoSampai = fn (string $op, string $tgl) =>
+            KasLaci::where('jenis', 'masuk')->whereDate('tanggal', $op, $tgl)->sum('nominal')
+            - KasLaci::where('jenis', 'keluar')->whereDate('tanggal', $op, $tgl)->sum('nominal');
+
+        $saldoAwal  = $request->filled('tanggal_dari') ? $saldoSampai('<', $request->tanggal_dari) : 0;
+        $saldoAkhir = $request->filled('tanggal_sampai') ? $saldoSampai('<=', $request->tanggal_sampai) : $saldoKas;
+
         return $this->success([
             'total_masuk'   => $totalMasuk,
             'total_keluar'  => $totalKeluar,
             'saldo_periode' => $totalMasuk - $totalKeluar,
             'saldo_kas'     => $saldoKas,
+            'saldo_awal'    => $saldoAwal,
+            'saldo_akhir'   => $saldoAkhir,
         ]);
     }
 

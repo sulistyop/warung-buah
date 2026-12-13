@@ -459,8 +459,10 @@ class NotaController extends Controller
     <table style='border:none'>
       <tr><td style='border:none'>Total</td><td style='border:none;text-align:right'>{$fmt($summary['total_kotor'])}</td></tr>
       <tr><td style='border:none'>Komisi ({$summary['komisi_persen']}%)</td><td style='border:none;text-align:right'>{$fmt($summary['total_komisi'])}</td></tr>
-      <tr><td style='border:none'>Kuli</td><td style='border:none;text-align:right'>{$fmt($summary['total_kuli'])}</td></tr>
-      <tr><td style='border:none'>Ongkos" . ($summary['keterangan_ongkos'] ? " ({$summary['keterangan_ongkos']})" : '') . "</td><td style='border:none;text-align:right'>{$fmt($summary['total_ongkos'])}</td></tr>" .
+      <tr><td style='border:none'>Kuli</td><td style='border:none;text-align:right'>{$fmt($summary['total_kuli'])}</td></tr>" .
+        // Ongkos manual hanya tampil bila diisi; ongkos dari barang datang sudah muncul sebagai pengurang
+        ($summary['total_ongkos'] > 0 ? "
+      <tr><td style='border:none'>Ongkos" . ($summary['keterangan_ongkos'] ? " ({$summary['keterangan_ongkos']})" : '') . "</td><td style='border:none;text-align:right'>{$fmt($summary['total_ongkos'])}</td></tr>" : '') .
         implode('', array_map(fn($p) => "
       <tr><td style='border:none'>{$p['nama']}</td><td style='border:none;text-align:right'>{$fmt($p['jumlah'])}</td></tr>", collect($pengurang)->toArray())) . "
       <tr class='total-row'><td style='border:none'>Pendapatan Bersih</td><td style='border:none;text-align:right'>{$fmt($summary['pendapatan_bersih'])}</td></tr>
